@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html>
+
+<body>
+
+    <h2>Patient Dashboard</h2>
+    <h3>Logged in as: <span id="user"></span></h3>
+
+    <input type="file" id="file"><br><br>
+    <button onclick="upload()">Upload ECG</button>
+
+    <button onclick="getHistory()">View History</button>
+    <button onclick="logout()">Logout</button>
+
+    <hr>
+
+    <div id="output"></div>
+
+    <script>
+
+        // show username
+        fetch('/session')
+            .then(r => r.json())
+            .then(d => {
+                document.getElementById("user").innerText = d.username;
+            });
+
+        function clearOutput() {
+            document.getElementById("output").innerHTML = "";
+        }
+
+        // 🔥 upload ECG
+        function upload() {
+
+            clearOutput();
+
+            const file = document.getElementById("file").files[0];
+
+            if (!file) return alert("Select file");
+
+            const formData = new FormData();
+            formData.append("ecg", file);
+
+            fetch('/upload-ecg', {
+                method: 'POST',
+                body: formData
+            })
+                .then(r => r.json())
+                .then(d => {
+
+                    if (!d.success) {
+                        return document.getElementById("output").innerHTML =
+                            `<div style="color:red">${d.error}</div>`;
+
+                    }
+
+                    document.getElementById("file").value = "";
+
+
+                    const isAbnormal =
+                        // d.prediction.includes("Abnormal") ||
+                        // d.prediction.includes("Myocardial Infarction");
+                        d.prediction === "Abnormal Heartbeat Patients" ||
+                        d.prediction === "Myocardial Infarction Patients";
+
+                    let color = isAbnormal ? "red" : "green";
+
+                    document.getElementById("output").innerHTML = `
+            <div style="color:${color}; font-size:20px;">
+                Prediction: ${d.prediction}
+            </div>
+        `;
+
+                    if (isAbnormal) {
+                        alert("⚠ Abnormal detected!");
+                    }
+                });
+        }
+
+
+
+
+        function getHistory() {
+
+            clearOutput();
+
+            fetch('/my-history')
+                .then(r => r.json())
+                .then(d => {
+
+                    if (!d.success) {
+                        document.getElementById("output").innerHTML =
+                            `<div style="color:red">${d.error}</div>`;
+                        return;
+                    }
+
+                    if (!d.data || d.data.length === 0) {
+                        document.getElementById("output").innerHTML =
+                            `<div>No history found</div>`;
+                        return;
+                    }
+
+                    let rows = "";
+
+                    // 🔥 STEP 1: build table only
+                    d.data.forEach((h, i) => {
+
+                        const userRaw = h.data.updatedBy || h.data.createdBy || "unknown";
+
+                        let user = "unknown";
+                        if (userRaw.includes("CN=")) {
+                            user = userRaw.split("CN=")[1].split("::")[0];
+                        }
+
+                        rows += `
+            <tr>
+                <td>${h.timestamp}</td>
+                <td>${h.data.heartRate || "N/A"}</td>
+                <td>${h.data.prediction}</td>
+                <td style="color:${h.status.includes('TAMPERED') ? 'red' : 'green'}">
+                    ${h.status}
+                </td>
+                <td id="img-${i}">Loading...</td>
+                <td>${user}</td>
+            </tr>
+            `;
+                    });
+
+                    // 🔥 STEP 2: render table
+                    document.getElementById("output").innerHTML = `
+        <table border="1" cellpadding="8">
+            <tr>
+                <th>Time</th>
+                <th>HR</th>
+                <th>Prediction/Condition</th>
+                <th>Data Status</th>
+                <th>Image</th>
+                <th>Updated By</th>
+            </tr>
+            ${rows}
+        </table>
+        `;
+
+                    // 🔥 STEP 3: load images AFTER DOM exists
+                    d.data.forEach((h, i) => {
+
+                        const hash = h.data.imageHash;
+                        const cell = document.getElementById(`img-${i}`);
+
+                        if (!cell) return;
+
+                        // no image case
+                        if (!hash || hash === "NA") {
+                            cell.innerText = "No Image";
+                            return;
+                        }
+
+                        fetch(`/image/${hash}`)
+                            .then(res => {
+                                if (res.status === 404) {
+                                    cell.innerText = "No Image";
+                                    return null;
+                                }
+                                if (res.status === 400) {
+                                    cell.innerText = "TAMPERED ❌";
+                                    return null;
+                                }
+                                return res.blob();
+                            })
+                            .then(blob => {
+                                if (!blob) return;
+
+                                const url = URL.createObjectURL(blob);
+                                cell.innerHTML = `<img src="${url}" width="120">`;
+                            })
+                            .catch(() => {
+                                cell.innerText = "Error";
+                            });
+                    });
+                });
+        }
+
+        // logout
+        function logout() {
+            window.location.href = "/logout";
+        }
+
+    </script>
+
+</body>
+
+</html>

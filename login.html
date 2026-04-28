@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Login</title>
+</head>
+
+<body>
+
+    <h2>Login</h2>
+
+    <button onclick="staff()">Staff Login</button>
+    <button onclick="patient()">Patient Login</button>
+
+    <div id="form" style="margin-top:15px;"></div>
+
+    <!-- 🔴 Error message -->
+    <div id="error" style="color:red; margin-top:10px;"></div>
+
+    <script>
+
+        function staff() {
+            // clear previous messages
+            document.getElementById("error").innerText = "";
+
+            document.getElementById("form").innerHTML = `
+        <input id="username" placeholder="Enter Username"><br><br>
+        <button onclick="login()">Login</button>
+    `;
+        }
+
+        // function patient() {
+        //     document.getElementById("error").innerText = "";
+        //     alert("Patient UI later 🙂");
+        // }
+        function patient() {
+            document.getElementById("error").innerText = "";
+
+            document.getElementById("form").innerHTML = `
+        <input id="username" placeholder="Enter Patient Username"><br><br>
+        <button onclick="patientLogin()">Login</button>
+    `;
+        }
+
+        function patientLogin() {
+            const username = document.getElementById("username").value;
+
+            fetch('/patient-login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username })
+            })
+                .then(r => r.json())
+                .then(d => {
+                    if (d.success) {
+                        window.location.href = "/patient-dashboard";
+                    } else {
+                        document.getElementById("error").innerText = d.error;
+                    }
+                });
+        }
+
+        function login() {
+            const username = document.getElementById("username").value;
+
+            // clear old error
+            document.getElementById("error").innerText = "";
+
+            fetch('/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username })
+            })
+                .then(r => r.json())
+                .then(d => {
+                    if (d.success) {
+                        window.location.href = "/dashboard";
+                    } else {
+                        document.getElementById("error").innerText = d.error;
+                    }
+                })
+                .catch(() => {
+                    document.getElementById("error").innerText = "Something went wrong";
+                });
+        }
+
+    </script>
+
+</body>
+
+</html>

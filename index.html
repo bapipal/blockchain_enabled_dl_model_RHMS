@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html>
+
+<body>
+
+    <h2>Patient System</h2>
+    <h3>Logged in as: <span id="user"></span></h3>
+
+    <button onclick="show('create')">New Patient</button>
+    <button onclick="show('get')">Get Patient</button>
+    <button onclick="show('history')">Patient History</button>
+    <button onclick="show('update')">Update Patient</button>
+    <button onclick="logout()">Logout</button>
+
+    <hr>
+
+    <div id="form"></div>
+    <div id="output" style="margin-top:15px;"></div>
+
+    <script>
+
+        function clearOutput() {
+            document.getElementById("output").innerHTML = "";
+        }
+
+        function show(type) {
+            clearOutput();
+
+            // 🔥 create/update → clear everything
+            if (type === 'create' || type === 'update') {
+                document.getElementById("form").innerHTML = `
+            <input id="id" placeholder="Patient ID"><br><br>
+            <input id="hr" placeholder="Heart Rate"><br><br>
+            <input id="pred" placeholder="Condition"><br><br>
+            <button onclick="${type}Patient()">Submit</button>
+        `;
+            }
+
+            // 🔥 get → keep previous ID if exists
+            if (type === 'get') {
+                const oldId = document.getElementById("id")?.value || "";
+
+                document.getElementById("form").innerHTML = `
+            <input id="id" placeholder="Patient ID" value="${oldId}"><br><br>
+            <button onclick="getPatient()">Get</button>
+        `;
+            }
+
+            // 🔥 history → keep previous ID
+            if (type === 'history') {
+                const oldId = document.getElementById("id")?.value || "";
+
+                document.getElementById("form").innerHTML = `
+            <input id="id" placeholder="Patient ID" value="${oldId}"><br><br>
+            <button onclick="getHistory()">Get History</button>
+        `;
+            }
+        }
+
+
+        // 🔥 GET PATIENT
+        function getPatient() {
+            const id = document.getElementById("id").value;
+
+            fetch('/patient/' + id)
+                .then(r => r.json())
+                .then(d => {
+
+                    if (!d.success) return showError(d.error);
+
+                    const p = d.data;
+
+                    document.getElementById("output").innerHTML = `
+        <table border="1" cellpadding="8">
+            <tr><th>Field</th><th>Value</th></tr>
+            <tr><td>ID</td><td>${p.patientId}</td></tr>
+            <tr><td>Heart Rate</td><td>${p.heartRate}</td></tr>
+            <tr><td>Prediction/Condition</td><td>${p.prediction}</td></tr>
+            <tr><td>Image Hash</td><td>${p.imageHash}</td></tr>
+            <tr><td>Blockchain Hash</td><td>${p.hash}</td></tr>
+            <tr><td>MSP</td><td>${p.mspId}</td></tr>
+            <tr><td>User</td><td>${p.createdBy || p.updatedBy}</td></tr>
+        </table>
+        `;
+                });
+        }
+
+
+
+
+
+        function getHistory() {
+            const id = document.getElementById("id").value;
+
+            fetch('/history/' + id)
+                .then(r => r.json())
+                .then(d => {
+
+                    if (!d.success) return showError(d.error);
+
+                    let rows = "";
+
+                    // 🔥 STEP 1: Build table rows only
+                    d.data.forEach((h, i) => {
+
+                        // extract user
+                        const userRaw = h.data.updatedBy || h.data.createdBy || "unknown";
+
+                        let user = "unknown";
+                        if (userRaw.includes("CN=")) {
+                            user = userRaw.split("CN=")[1].split("::")[0];
+                        }
+
+                        rows += `
+            <tr>
+                <td>${h.timestamp}</td>
+                <td>${h.data.patientId}</td>
+                <td>${h.data.heartRate || "N/A"}</td>
+                <td>${h.data.prediction}</td>
+                <td style="color:${h.status.includes('TAMPERED') ? 'red' : 'green'}">
+                    ${h.status}
+                </td>
+                <td id="img-${i}">Loading...</td>
+                <td>${user}</td>
+            </tr>
+            `;
+                    });
+
+                    // 🔥 STEP 2: Render table FIRST
+                    document.getElementById("output").innerHTML = `
+        <table border="1" cellpadding="8">
+            <tr>
+                <th>Time</th>
+                <th>ID</th>
+                <th>HR</th>
+                <th>Prediction/Condition</th>
+                <th>Data Status</th>
+                <th>Image</th>
+                <th>Updated By</th>
+            </tr>
+            ${rows}
+        </table>
+        `;
+
+                    // 🔥 STEP 3: Now load images AFTER DOM exists
+                    d.data.forEach((h, i) => {
+
+                        const hash = h.data.imageHash;
+                        const cell = document.getElementById(`img-${i}`);
+
+                        if (!cell) return;
+
+                        // no image case
+                        if (!hash || hash === "NA") {
+                            cell.innerText = "No Image";
+                            return;
+                        }
+
+                        // fetch image from backend
+                        fetch(`/image/${hash}`)
+                            .then(res => {
+                                if (res.status === 404) {
+                                    cell.innerText = "No Image";
+                                    return null;
+                                }
+                                if (res.status === 400) {
+                                    cell.innerText = "TAMPERED ❌";
+                                    return null;
+                                }
+                                return res.blob();
+                            })
+                            .then(blob => {
+                                if (!blob) return;
+
+                                const url = URL.createObjectURL(blob);
+                                cell.innerHTML = `<img src="${url}" width="120">`;
+                            })
+                            .catch(() => {
+                                cell.innerText = "Error";
+                            });
+                    });
+                });
+        }
+
+        // 🔥 CREATE
+        function createPatient() {
+            const id = document.getElementById("id").value;
+            const hr = document.getElementById("hr").value;
+            const pred = document.getElementById("pred").value;
+
+            fetch('/create', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id, hr, prediction: pred })
+            })
+                .then(r => r.json())
+                .then(handleResponse);
+        }
+
+
+        // 🔥 UPDATE
+        function updatePatient() {
+            const id = document.getElementById("id").value;
+            const hr = document.getElementById("hr").value;
+            const pred = document.getElementById("pred").value;
+
+            fetch('/update', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id, hr, prediction: pred })
+            })
+                .then(r => r.json())
+                .then(handleResponse);
+        }
+
+
+        // 🔥 COMMON RESPONSE
+        function handleResponse(d) {
+            if (d.success) {
+                document.getElementById("output").innerHTML =
+                    `<div style="color:green;">${d.message}</div>`;
+            } else {
+                showError(d.error);
+            }
+        }
+
+
+        // 🔥 ERROR
+        function showError(err) {
+            document.getElementById("output").innerHTML =
+                `<div style="color:red; white-space:pre-wrap;">${err}</div>`;
+        }
+
+
+        // 🔥 SESSION USER
+        fetch('/session')
+            .then(r => r.json())
+            .then(d => {
+                if (d.username) {
+                    document.getElementById("user").innerText = d.username;
+                }
+            });
+
+
+        // 🔥 LOGOUT
+        function logout() {
+            window.location.href = "/logout";
+        }
+
+    </script>
+
+</body>
+
+</html>
